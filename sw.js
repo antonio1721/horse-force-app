@@ -8,7 +8,7 @@
  *
  * Everything is looked at again each time it is given out: what is kept can be written by any script of this address.
  */
-const VERSION = '0.3.0'
+const VERSION = '0.4.0'
 /** The public half of the pair that signs the versions. */
 const MAKER = 'de0cd06e15e453687183b5a8fd97707a93e8083893d1465c46da7059394fb61e'
 /** What a signature is for: one given for something else is not good here. */
