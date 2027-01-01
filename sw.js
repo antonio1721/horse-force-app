@@ -8,7 +8,7 @@
  *
  * Everything is looked at again each time it is given out: what is kept can be written by any script of this address.
  */
-const VERSION = '0.6.0'
+const VERSION = '0.6.1'
 /** The public half of the pair that signs the versions. */
 const MAKER = 'de0cd06e15e453687183b5a8fd97707a93e8083893d1465c46da7059394fb61e'
 /** What a signature is for: one given for something else is not good here. */
@@ -23,6 +23,13 @@ const PAGE_CARD = 'pagina.json'
 const ROOMS_CARD = 'stanze.json'
 /** The page has to ask home, that may be far. */
 const PATIENCE = 60_000
+/** On an iPhone the page of these versions did not keep who it was: who wrote a code there was at the door again the next time. */
+const FORGETFUL = ['0.3.0', '0.4.0', '0.5.0', '0.6.0'].map((version) => PAGES + version)
+/**
+ * Where a page like that asks home who is on it. For its helper it asks only what begins like a piece, and on the way home the
+ * address is put in order: this one is `/api/door`.
+ */
+const DOOR = 'assets/../api/door'
 /** What a file is, by its name: who sends it has no say in it. */
 const KINDS = { css: 'text/css', html: 'text/html; charset=utf-8', js: 'text/javascript', json: 'application/json', png: 'image/png', txt: 'text/plain; charset=utf-8', woff2: 'font/woff2' }
 
@@ -42,6 +49,27 @@ async function settle() {
   const old = (await caches.keys()).filter((name) => name.startsWith(PAGES) && name !== KEPT)
   await Promise.all(old.map((name) => caches.delete(name)))
   await self.clients.claim()
+  // nobody waits for it: until this is over the pages that are open do not get their pieces
+  if (old.some((name) => FORGETFUL.includes(name))) turn().catch((why) => console.warn('the page of before stays', why))
+}
+
+/**
+ * Who had been let in, and is a stranger for home on the page of before, finds the door of this one. Who is inside stays there
+ * until they open it again, and so does who cannot reach home: nothing is known of them.
+ */
+async function turn() {
+  if (!(await filesIn(ROOMS, ofRooms(ROOMS_CARD), FOR_ROOMS))) return
+  const pages = await self.clients.matchAll({ type: 'window' })
+  await Promise.all(
+    pages.map(async (page) => {
+      const said = await brought(page, DOOR)
+      if (!said || JSON.parse(new TextDecoder().decode(said)).data?.is !== 'fuori') return
+      // with another question in it the address is another one, and is opened again. What comes after stays: it may be an invitation
+      const there = new URL(page.url)
+      there.search = VERSION
+      await page.navigate(there.href)
+    }),
+  )
 }
 
 /** What a card says, if it has been signed by who writes Horse Force, and for this: a version, and its files with their hashes. */
@@ -160,17 +188,19 @@ async function room(client, name) {
   return answer(name, bytes)
 }
 
-/** Only the page has a line with home. */
+/** Only the page has a line with home. `null`: home does not give it. `undefined`: the page has not answered. */
+function brought(page, name) {
+  const { port1, port2 } = new MessageChannel()
+  return new Promise((done) => {
+    port1.onmessage = (e) => done(e.data)
+    setTimeout(() => done(undefined), PATIENCE)
+    page.postMessage({ piece: `/${name}` }, [port2])
+  })
+}
+
 async function fromHome(client, name, hash) {
   const page = await self.clients.get(client)
-  if (!page) return null
-  const { port1, port2 } = new MessageChannel()
-  const answered = new Promise((done) => {
-    port1.onmessage = (e) => done(e.data)
-    setTimeout(() => done(null), PATIENCE)
-  })
-  page.postMessage({ piece: `/${name}` }, [port2])
-  const bytes = await answered
+  const bytes = page && (await brought(page, name))
   return bytes && (await hashOf(bytes)) === hash ? bytes : null
 }
 
